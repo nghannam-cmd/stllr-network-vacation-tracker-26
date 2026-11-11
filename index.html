@@ -585,6 +585,18 @@ async function save(){
   }
 }
 
+// The sheet sometimes turns a new "2026-11-12" into a real date cell, which comes back as
+// "2026-11-11T22:00:00.000Z". Turn anything like that back into yyyy-mm-dd (midnight in any
+// time zone from UTC-11 to UTC+12 lands on the right day after adding 12 hours).
+function normDate(v){
+  if(v==null||v==='')return '';
+  const t=String(v).trim();
+  if(/^\d{4}-\d{2}-\d{2}$/.test(t))return t;
+  const d=new Date(t);
+  if(isNaN(d))return t.slice(0,10);
+  return new Date(d.getTime()+12*3600e3).toISOString().slice(0,10);
+}
+
 async function load(){
   if(!_useGAS){
     try{const d=localStorage.getItem(STORAGE_KEY);if(d)requests=JSON.parse(d);}catch(_){}
@@ -594,7 +606,7 @@ async function load(){
     const r=await gasRequest('getRequests');
     requests=(r?.rows||[]).map(row=>({
       id:row[0], empId:row[1], type:row[2],
-      startDate:row[3], endDate:row[4],
+      startDate:normDate(row[3]), endDate:normDate(row[4]),
       isHalf:row[5]==='true'||row[5]===true,
       days:parseFloat(row[6])||0,
       note:row[7]||'',
@@ -682,7 +694,7 @@ async function syncFromRemote(){
     ]);
     const remoteReqs=(rd?.rows||[]).map(row=>({
       id:row[0], empId:row[1], type:row[2],
-      startDate:row[3], endDate:row[4],
+      startDate:normDate(row[3]), endDate:normDate(row[4]),
       isHalf:row[5]==='true'||row[5]===true,
       days:parseFloat(row[6])||0,
       note:row[7]||'',
