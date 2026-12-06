@@ -392,10 +392,6 @@ nav{display:flex;gap:.35rem;margin-bottom:2rem;flex-wrap:wrap;background:var(--c
       <label class="form-label">Note (optional)</label>
       <textarea class="form-textarea" id="m-note" placeholder="Any context&#x2026;" style="min-height:60px"></textarea>
     </div>
-    <label class="checkbox-row" style="margin-bottom:1rem">
-      <input type="checkbox" id="m-approved">
-      <span class="checkbox-label">&#x2705; Manager approved</span>
-    </label>
     <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="submitModal()">Submit &#x2726;</button>
   </div>
 </div>
@@ -464,6 +460,8 @@ const CAL_COUNTRY_META={
 };
 const POLICY={vacation:21,sick:2};
 const POLICY_PT={vacation:10,sick:1};
+// Archived people keep their history on the calendar and board, but leave the team cards and pickers.
+const activeEmployees=()=>EMPLOYEES.filter(e=>!e.archived);
 function getPolicy(empId){const emp=EMPLOYEES.find(e=>e.id===empId);return emp?.partTime?POLICY_PT:POLICY;}
 
 const STORAGE_KEY='stllr_leave_v3';
@@ -474,13 +472,12 @@ const MONTH_NAMES=['January','February','March','April','May','June','July','Aug
 const EMPLOYEES=[
   {id:'maged',   name:'MM', country:'EG', emoji:'✍️'},
   {id:'badr',    name:'BS', country:'EG', emoji:'🐱‍👤'},
-  {id:'hazem',   name:'HM', country:'EG', emoji:'📡',  partTime:true},
+  {id:'hazem',   name:'HM', country:'EG', emoji:'📡',  partTime:true, archived:true},
   {id:'ahmed_y', name:'AY', country:'EG', emoji:'🎯'},
   {id:'habiba',  name:'HG', country:'EG', emoji:'🪄'},
   {id:'karim',   name:'KB', country:'EG', emoji:'🎞️'},
-  {id:'ashwag',  name:'AS', country:'SA', emoji:'🎩',  partTime:true},
+  {id:'ashwag',  name:'AS', country:'SA', emoji:'🎩',  partTime:true, archived:true},
   {id:'mohannad',name:'MZ', country:'SA', emoji:'🎛️', partTime:true},
-  {id:'ysalem',  name:'YS', country:'EG', emoji:'🌟',  partTime:true},
   {id:'ykhalil', name:'YK', country:'EG', emoji:'🧮'},
   {id:'kabdelal',name:'KA', country:'EG', emoji:'📈'},
   {id:'raneem',  name:'RA', country:'SA', emoji:'📣'},
@@ -815,7 +812,7 @@ function getRemaining(id,type){return type==='sick'?getSickRemaining(id):getVacR
 
 // ─── SHARED UI HELPERS ────────────────────────────────────────────────────────
 
-function empSelectOptions(){return EMPLOYEES.map(e=>`<option value="${e.id}">${e.emoji} ${e.name}</option>`).join('')}
+function empSelectOptions(){return activeEmployees().map(e=>`<option value="${e.id}">${e.emoji} ${e.name}</option>`).join('')}
 
 function progressBar(used,total,type){
   const pct=Math.min(100,(used/total)*100);
@@ -870,7 +867,8 @@ function confirmSickOverflow(empName,sickRem,days){
 
 function makeId(){return Date.now().toString(36)+Math.random().toString(36).slice(2,5)}
 
-async function handleLeaveSubmit({empId,type,start,end,isHalf,note,approved,onSuccess}){
+async function handleLeaveSubmit({empId,type,start,end,isHalf,note,approved=true,onSuccess}){
+  approved=true; // no approval step: managers agree on Slack before it's logged
   if(!empId){toast('Select an employee','error');return}
   if(!start){toast('Select a start date','error');return}
   if(end<start){toast('End date before start','error');return}
@@ -899,7 +897,7 @@ async function handleLeaveSubmit({empId,type,start,end,isHalf,note,approved,onSu
   const newReq={id:makeId(),empId,type,startDate:start,endDate:end,isHalf,note,approved,days,createdAt:new Date().toISOString()};
   requests.unshift(newReq);
   await addRequest(newReq);
-  addLog('SUBMITTED',`${emp.emoji} ${emp.name} \u2014 ${isHalf?'Half Day':type==='vacation'?'Vacation':'Sick'}, ${days}d, ${formatDate(start)}${end!==start?' \u2013 '+formatDate(end):''}${approved?' \u2713 Approved':' \u23F3 Pending'}`);
+  addLog('SUBMITTED',`${emp.emoji} ${emp.name} \u2014 ${isHalf?'Half Day':type==='vacation'?'Vacation':'Sick'}, ${days}d, ${formatDate(start)}${end!==start?' \u2013 '+formatDate(end):''}`);
   _lastSyncHash=hashData(requests)+'||'+hashData(activityLog);
   toast(`${emp.emoji} ${emp.name} \u2014 ${days} day(s) submitted`,'success');onSuccess?.();
 }
@@ -910,7 +908,6 @@ function openModal(type){
   modalType=type;
   document.getElementById('m-emp').innerHTML='<option value="">Select employee\u2026</option>'+empSelectOptions();
   ['m-start','m-end','m-note'].forEach(id=>document.getElementById(id).value='');
-  document.getElementById('m-approved').checked=false;
   document.getElementById('m-hol-warn').classList.remove('show');
   setModalType(type);
   document.getElementById('qa-modal').classList.add('open');
@@ -950,7 +947,7 @@ async function submitModal(){
   await handleLeaveSubmit({
     empId,type:isHalf?'vacation':modalType,start,end:isHalf?start:(document.getElementById('m-end').value||start),isHalf,
     note:document.getElementById('m-note').value.trim(),
-    approved:document.getElementById('m-approved').checked,
+    approved:true,
     onSuccess(){closeModal();refreshIfVisible('tab-team',renderTeam);refreshIfVisible('tab-board',renderBoard);}
   });
 }
@@ -960,7 +957,7 @@ async function submitModal(){
 function renderTeam(){
   const cont=document.getElementById('tab-team');
   let html=`<div class="section-title">Team Overview<div class="section-sub">Leave balances \u00B7 public holidays excluded from PTO \u00B7 2 half-days = 1 PTO day</div></div><div class="grid-2">`;
-  for(const emp of EMPLOYEES){
+  for(const emp of activeEmployees()){
     const pol=getPolicy(emp.id);
     const vu=getUsed(emp.id,'vacation'), su=getUsed(emp.id,'sick');
     const reqs=getEmpRequests(emp.id);
@@ -988,7 +985,7 @@ function renderTeam(){
       </div>
       <div style="display:flex;justify-content:space-between;margin-top:.5rem;font-size:.75rem;color:var(--muted)">
         <span>Left: <strong style="color:var(--text)">${getVacRemaining(emp.id)} vac</strong> \u00B7 <strong>${getSickRemaining(emp.id)} sick</strong></span>
-        <span>${reqs.filter(r=>r.approved).length} approved</span>
+        <span>${reqs.length} logged</span>
       </div>
       ${recent.length?`<div class="recent-reqs">${recent.map(r=>`<div class="recent-req-item"><span>${r.isHalf?'\u25D1':r.type==='vacation'?'\u25C8':'\u25BC'}${r.overflow?' \u21AA':''} ${formatDate(r.startDate)}${r.isHalf?' (\u00BD)':r.endDate!==r.startDate?' \u2013 '+formatDate(r.endDate):''}</span><span class="badge" style="color:var(--muted2)">${r.days}d</span></div>`).join('')}</div>`:''}
     </div>`;
@@ -1021,7 +1018,6 @@ function renderRequest(){
       <span class="toggle-label">\u25D1 Half Day <span style="color:var(--muted2);font-size:.78rem">(0.5 day)</span></span>
     </div>
     <div class="form-group" style="margin-bottom:1rem"><label class="form-label">Note (optional)</label><textarea class="form-textarea" id="f-note" placeholder="Any additional context\u2026"></textarea></div>
-    <label class="checkbox-row" style="margin-bottom:1.25rem"><input type="checkbox" id="f-approved"><span class="checkbox-label">&#x2705; Manager has approved this request</span></label>
     <button class="btn btn-primary" onclick="submitRequest()">Submit Request \u2726</button>
   </div></div>`;
 }
@@ -1048,7 +1044,6 @@ function resetRequestForm(){
   ['f-emp','f-start','f-end','f-note'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('f-type').value='vacation';
   document.getElementById('f-half').checked=false;
-  document.getElementById('f-approved').checked=false;
   updateBalance();
 }
 
@@ -1060,7 +1055,7 @@ async function submitRequest(){
     empId,type:document.getElementById('f-type').value,start,
     end:document.getElementById('f-end').value||start,isHalf,
     note:document.getElementById('f-note').value.trim(),
-    approved:document.getElementById('f-approved').checked,
+    approved:true,
     onSuccess(){resetRequestForm();refreshIfVisible('tab-team',renderTeam);}
   });
 }
@@ -1216,7 +1211,6 @@ function renderBoard(){
       </div>
       <div class="req-badges">
         <span class="badge ${req.type==='vacation'?'badge-vac':'badge-sick'}">${req.isHalf?'\u25D1 Half':req.type==='vacation'?'\u25C8 Vacation':'\u25BC Sick'}</span>
-        ${req.approved?`<span class="badge badge-approved">\u2713 Manager Approved</span>`:''}
       </div>
       <div class="req-actions">
         <button class="action-btn del" onclick="deleteReq('${req.id}')">\u2715</button>
@@ -1365,8 +1359,8 @@ function renderPolicy(){
   <div class="doc-rule">
     <div class="doc-rule-icon">✅</div>
     <div class="doc-rule-body">
-      <div class="doc-rule-title">Manager Approval Required</div>
-      <div class="doc-rule-desc">All vacation requests must be <strong>approved by your manager</strong> before being marked as confirmed. Submitting a request without approval will leave it in Pending status.</div>
+      <div class="doc-rule-title">Agree it on Slack first</div>
+      <div class="doc-rule-desc">Ask your manager on <strong>Slack</strong> before you book. Once it's agreed, log it here. There's no approval step in the tracker: what you log counts straight away.</div>
     </div>
   </div>
 
@@ -1465,8 +1459,8 @@ function renderGuide(){
   <div class="guide-step">
     <div class="guide-step-num">3</div>
     <div class="guide-step-body">
-      <div class="guide-step-title">Tick Manager Approved before submitting</div>
-      <div class="guide-step-desc">The checkbox <strong>&ldquo;Manager approved&rdquo;</strong> marks the request as confirmed immediately. Leave it unchecked if the request is still pending approval &mdash; you can approve it later from the Public Board tab.</div>
+      <div class="guide-step-title">Agree it on Slack, then submit</div>
+      <div class="guide-step-desc">Ask your manager on Slack first. Once they say yes, submit here. It counts straight away, with no approval step in the tracker.</div>
     </div>
   </div>
 </div>
@@ -1502,7 +1496,7 @@ function renderGuide(){
     <div class="doc-rule-icon">▲</div>
     <div class="doc-rule-body">
       <div class="doc-rule-title">Public Board</div>
-      <div class="doc-rule-desc">All requests listed newest-first. Filter by employee. <strong>Approve or revoke</strong> requests with one click. Delete requests that were entered in error. Approval status is shown as a badge and syncs across the Team tab in real time.</div>
+      <div class="doc-rule-desc">All requests listed newest-first. Filter by employee. Delete requests that were entered in error. Changes sync across the Team tab in real time.</div>
     </div>
   </div>
 
@@ -1534,13 +1528,6 @@ function renderGuide(){
     </div>
   </div>
 
-  <div class="guide-step">
-    <div class="guide-step-num">?</div>
-    <div class="guide-step-body">
-      <div class="guide-step-title">Approving a pending request</div>
-      <div class="guide-step-desc">Go to the <strong>▲ Public Board</strong> tab, find the request, and click <strong>Approve</strong>. The badge updates immediately and the Team card reflects the change. You can also revoke approval at any time.</div>
-    </div>
-  </div>
 
   <div class="guide-step">
     <div class="guide-step-num">?</div>
